@@ -78,6 +78,14 @@ form.row{display:flex;gap:8px;align-items:flex-end}
 textarea{flex:1;resize:none;font-size:16px;min-height:48px;max-height:160px;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--bubble)}
 #send{min-height:48px;min-width:68px;border:0;border-radius:12px;background:var(--acc);color:#fff;font-weight:700}
 #send:disabled{opacity:.5}
+#attachBtn{min-height:48px;min-width:48px;border:1px solid var(--line);border-radius:12px;background:var(--bubble);font-size:20px}
+#attachBar{display:flex;gap:10px;align-items:center;font-size:13px;color:var(--mute);padding:6px 10px;margin-bottom:8px;border-radius:8px;background:var(--bubble)}
+#attachBar img{width:48px;height:48px;object-fit:cover;border-radius:6px}
+#attachBar span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#attachBar button{border:0;background:none;color:var(--mute);font-size:18px;min-width:32px;min-height:32px}
+.pic{display:block;margin-top:6px}
+.pic img{display:block;max-width:min(320px,70vw);max-height:320px;border-radius:10px;border:1px solid var(--line);background:#0003}
+.pic.loading{width:200px;height:120px;border-radius:10px;background:var(--line)}
 .hint{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--mute);margin-top:6px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
@@ -116,12 +124,15 @@ textarea{flex:1;resize:none;font-size:16px;min-height:48px;max-height:160px;padd
   <footer>
     <div class="chips" id="chips"><span>빠른 호출:</span></div>
     <div id="replyBar" hidden><span id="replyTxt"></span><button type="button" id="replyCancel" aria-label="답장 취소">×</button></div>
+    <div id="attachBar" hidden><img id="attachPrev" alt="첨부할 이미지 미리보기"><span id="attachName"></span><button type="button" id="attachCancel" aria-label="첨부 취소">×</button></div>
     <form class="row" id="form">
+      <button type="button" id="attachBtn" aria-label="이미지 첨부" title="이미지 첨부 (최대 10MB)">📎</button>
+      <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp,image/gif" hidden aria-label="이미지 파일 선택">
       <textarea id="box" rows="1" maxlength="4000" aria-label="메시지 입력"
         placeholder="메시지를 입력하세요… (@로 AI 호출, Enter 전송, Shift+Enter 줄바꿈)"></textarea>
       <button id="send" type="submit">전송</button>
     </form>
-    <div class="hint"><span>🔒 초대 계정 전용 · 검색 비노출</span><span>최대 4,000자</span></div>
+    <div class="hint"><span>🔒 초대 계정 전용 · 검색 비노출</span><span>최대 4,000자 · 이미지 10MB</span></div>
   </footer>
 </div>
 
@@ -173,14 +184,16 @@ function card(m) {
   const tag = p.role === 'admin' ? '<span class="tag admin">관리자</span>' : p.role === 'ai' ? '<span class="tag ai">AI</span>' : '';
   const parent = m.reply_to ? msgs.find(x => x.id === m.reply_to) : null;
   const quote = m.reply_to
-    ? `<div class="quote" data-jump="${m.reply_to}">↳ ${parent ? esc(prof(parent.user_id).display_name + ': ' + parent.content.slice(0, 80)) : '삭제된 메시지'}</div>` : '';
+    ? `<div class="quote" data-jump="${m.reply_to}">↳ ${parent ? esc(prof(parent.user_id).display_name + ': ' + (parent.content.slice(0, 80) || '[이미지]')) : '삭제된 메시지'}</div>` : '';
+  const pic = m.image_path
+    ? `<a class="pic${urlCache[m.image_path] ? '' : ' loading'}" data-img="${esc(m.image_path)}" ${urlCache[m.image_path] ? `href="${esc(urlCache[m.image_path])}"` : ''} target="_blank" rel="noopener" aria-label="첨부 이미지 크게 보기">${urlCache[m.image_path] ? `<img src="${esc(urlCache[m.image_path])}" alt="첨부 이미지" loading="lazy">` : ''}</a>` : '';
   const canDel = me && (m.user_id === me.id || profiles[me.id]?.role === 'admin');
   return `<article class="msg${mentionsMe(m) ? ' hl' : ''}" id="msg-${m.id}" data-id="${m.id}" data-author="${esc(p.display_name)}">
     <div class="av" style="background:${colorOf(m.user_id)}">${esc(p.display_name.slice(0, 1))}</div>
     <div>
       <div class="meta"><b>${esc(p.display_name)}</b>${tag}<time datetime="${esc(m.created_at)}">${hm(m.created_at)}</time></div>
       ${quote}
-      <div class="line"><div class="bub">${fmt(m.content)}</div>
+      <div class="line"><div class="bub">${fmt(m.content)}${pic}</div>
         <div class="acts"><button type="button" data-reply="${m.id}" aria-label="${esc(p.display_name)}에게 답장">답장</button>${canDel ? `<button type="button" data-del="${m.id}">삭제</button>` : ''}</div>
       </div>
     </div></article>`;
@@ -198,6 +211,49 @@ function render(keepPos) {
   for (const m of shown) { const d = dayOf(m.created_at); if (d !== day) { h += `<div class="day">${esc(d)}</div>`; day = d; } h += card(m); }
   list.innerHTML = h;
   if (!keepPos || nearBottom) list.scrollTop = list.scrollHeight;
+  hydrateImages();
+}
+
+/* ---------- 이미지 ---------- */
+const urlCache = {};
+let pendingFile = null;
+const IMG_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+
+async function hydrateImages() {
+  const need = [...new Set([...document.querySelectorAll('.pic.loading')].map(a => a.dataset.img))].filter(p => !urlCache[p]);
+  if (need.length) {
+    const { data } = await sb.storage.from('attachments').createSignedUrls(need, 60 * 60 * 6);
+    (data || []).forEach(d => { if (d.signedUrl && /^https:\/\//.test(d.signedUrl)) urlCache[d.path] = d.signedUrl; });
+  }
+  document.querySelectorAll('.pic.loading').forEach(a => {
+    const u = urlCache[a.dataset.img];
+    if (!u) return;
+    const near = $('list').scrollHeight - $('list').scrollTop - $('list').clientHeight < 150;
+    a.classList.remove('loading'); a.href = u;
+    const img = document.createElement('img'); img.src = u; img.alt = '첨부 이미지'; img.loading = 'lazy';
+    if (near) img.onload = () => { $('list').scrollTop = $('list').scrollHeight; };
+    a.appendChild(img);
+  });
+}
+
+function setAttach(file) {
+  if (file && !IMG_TYPES.includes(file.type)) { alert('PNG, JPG, WEBP, GIF 이미지만 올릴 수 있어요.'); return; }
+  if (file && file.size > 10 * 1024 * 1024) { alert('이미지는 10MB까지 올릴 수 있어요.'); return; }
+  pendingFile = file || null;
+  $('attachBar').hidden = !pendingFile;
+  $('fileInput').value = '';
+  if (pendingFile) {
+    $('attachPrev').src = URL.createObjectURL(pendingFile);
+    $('attachName').textContent = `${pendingFile.name || '붙여넣은 이미지'} (${(pendingFile.size / 1024 / 1024).toFixed(1)}MB)`;
+  }
+}
+
+async function uploadImage(file) {
+  const ext = ({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' })[file.type];
+  const path = `${me.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+  const { error } = await sb.storage.from('attachments').upload(path, file, { contentType: file.type });
+  if (error) throw error;
+  return path;
 }
 
 function renderChips() {
@@ -255,14 +311,20 @@ function subscribe() {
 
 async function sendMessage() {
   const box = $('box'), text = box.value.trim();
-  if (!text) return;
+  if (!text && !pendingFile) return;
   $('send').disabled = true;
   const row = { content: text, user_id: me.id };
   if (replyTo) row.reply_to = replyTo.id;
+  try {
+    if (pendingFile) { $('send').textContent = '업로드…'; row.image_path = await uploadImage(pendingFile); }
+  } catch (e) {
+    $('send').disabled = false; $('send').textContent = '전송';
+    alert('이미지 업로드 실패: ' + (e.message || e)); return;
+  }
   const { data, error } = await sb.from('messages').insert(row).select().single();
-  $('send').disabled = false;
+  $('send').disabled = false; $('send').textContent = '전송';
   if (error) { alert('전송 실패: ' + error.message); return; }
-  box.value = ''; grow(); setReply(null);
+  box.value = ''; grow(); setReply(null); setAttach(null);
   if (!msgs.some(x => x.id === data.id)) { msgs.push(data); render(); }
   box.focus();
 }
@@ -304,6 +366,18 @@ $('form').addEventListener('submit', e => { e.preventDefault(); sendMessage(); }
 $('box').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendMessage(); } });
 $('box').addEventListener('input', grow);
 $('replyCancel').onclick = () => setReply(null);
+$('attachBtn').onclick = () => $('fileInput').click();
+$('fileInput').addEventListener('change', e => setAttach(e.target.files[0]));
+$('attachCancel').onclick = () => setAttach(null);
+$('box').addEventListener('paste', e => {
+  const f = [...(e.clipboardData?.files || [])].find(x => x.type.startsWith('image/'));
+  if (f) { e.preventDefault(); setAttach(f); }
+});
+$('list').addEventListener('dragover', e => e.preventDefault());
+$('list').addEventListener('drop', e => {
+  const f = [...(e.dataTransfer?.files || [])].find(x => x.type.startsWith('image/'));
+  if (f) { e.preventDefault(); setAttach(f); }
+});
 $('list').addEventListener('click', e => {
   const r = e.target.closest('[data-reply]'), d = e.target.closest('[data-del]'), j = e.target.closest('[data-jump]');
   if (r) setReply(Number(r.dataset.reply));
