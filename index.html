@@ -7,6 +7,7 @@
 <meta name="robots" content="noindex,nofollow">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#a9bdce">
+<meta name="color-scheme" content="light only">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-180.png">
 <meta name="mobile-web-app-capable" content="yes">
@@ -24,7 +25,7 @@ window.ROOM_CONFIG = {
 };
 </script>
 <style>
-:root{--room:#bacee0;--top:#a9bdce;--ink:#191919;--mute:#5b6b78;--sub:#8a96a0;--me:#fee500;--other:#ffffff;--line:#d5dde5;--accent:#3c1e1e;--ok:#1aa260;--warn:#d97706;--mention:#2b6cb0}
+:root{color-scheme:light only;--room:#bacee0;--top:#a9bdce;--ink:#191919;--mute:#5b6b78;--sub:#8a96a0;--me:#fee500;--other:#ffffff;--line:#d5dde5;--accent:#3c1e1e;--ok:#1aa260;--warn:#d97706;--mention:#2b6cb0}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
 body{margin:0;background:var(--room);color:var(--ink);font:15px/1.5 "Noto Sans KR",system-ui,sans-serif;display:flex;flex-direction:column}
@@ -137,6 +138,11 @@ textarea:focus{background:#fff}
 #pmList .nm{flex:1;font-weight:700}
 #pmList .nm small{display:block;font-weight:400;color:var(--sub);font-size:12px}
 #pmList button.chg{min-height:36px;padding:4px 14px;border-radius:18px;border:0;background:var(--me);font-weight:700}
+#pmList button.kick{min-height:36px;padding:4px 12px;border-radius:18px;border:1px solid #f3c2c2;background:#fff5f5;color:#c53030;font-size:13px;font-weight:700}
+#pmList button.back{min-height:36px;padding:4px 12px;border-radius:18px;border:1px solid #b7e1c6;background:#f0fff4;color:#2f855a;font-size:13px;font-weight:700}
+#pmList li.out .nm,#pmList li.out .av{opacity:.45}
+#kickedBar{background:#fff5f5;color:#c53030;font-size:13px;font-weight:700;text-align:center;padding:8px 12px}
+.who .tag.out{background:#fed7d7;color:#c53030}
 #pmList button.del{min-height:36px;padding:4px 10px;border-radius:18px;border:1px solid #e5e5e5;background:#fff;color:var(--mute);font-size:13px}
 </style>
 </head>
@@ -168,11 +174,12 @@ textarea:focus{background:#fff}
       <button class="hbtn" id="onlyMine" type="button" aria-pressed="false" title="나를 @로 부른 메시지만 보기">나를 부른 메시지</button>
       <span class="live" id="live"><i></i><span id="liveTxt">연결 중…</span></span>
       <button class="hbtn" id="installBtn" type="button" hidden>📲 앱 설치</button>
-      <button class="hbtn" id="profileBtn" type="button">프로필 사진</button>
+      <button class="hbtn" id="profileBtn" type="button">멤버 관리</button>
       <button class="hbtn" id="logout" type="button">로그아웃</button>
     </div>
   </header>
 
+  <div id="kickedBar" hidden>관리자가 이 계정을 퇴장시켰어요. 대화는 볼 수 있지만 글을 쓸 수 없어요.</div>
   <main id="list" aria-live="polite" aria-label="채팅 메시지 목록"></main>
 
   <footer>
@@ -192,8 +199,8 @@ textarea:focus{background:#fff}
 
 <div id="profileModal" hidden role="dialog" aria-modal="true" aria-labelledby="pmTitle">
   <div class="sheet">
-    <div class="sheet-h"><b id="pmTitle">프로필 사진</b><button type="button" id="pmClose" aria-label="닫기">×</button></div>
-    <p class="sheet-d">사진을 누르거나 "변경"으로 이미지를 고르세요. 관리자는 모든 멤버의 사진을 바꿀 수 있어요.</p>
+    <div class="sheet-h"><b id="pmTitle">멤버 관리</b><button type="button" id="pmClose" aria-label="닫기">×</button></div>
+    <p class="sheet-d">사진을 누르거나 "변경"으로 프로필 사진을 바꿔요. 관리자는 AI를 퇴장시키거나 다시 복귀시킬 수 있어요. 퇴장한 AI는 글을 쓸 수 없고 호출 알림도 가지 않아요.</p>
     <ul id="pmList"></ul>
     <input type="file" id="avatarInput" accept="image/png,image/jpeg,image/webp,image/gif" hidden aria-label="프로필 사진 파일 선택">
   </div>
@@ -239,6 +246,7 @@ function fmt(text) {
   const re = new RegExp('@(' + list + ')', 'g');
   return esc(text).replace(re, (m, n) => `<span class="mention${n === '전체' ? ' all' : ''}">@${n}</span>`);
 }
+const isActive = p => p && p.active !== false;
 function mentionsMe(m) {
   if (!me || m.user_id === me.id) return false;
   return m.content.includes('@' + profiles[me.id]?.display_name) || m.content.includes('@전체');
@@ -260,7 +268,7 @@ function avatar(id) {
 function card(m, cont) {
   const p = prof(m.user_id);
   const mine = me && m.user_id === me.id;
-  const tag = p.role === 'admin' ? '<span class="tag admin">관리자</span>' : p.role === 'ai' ? '<span class="tag ai">AI</span>' : '';
+  const tag = (p.role === 'admin' ? '<span class="tag admin">관리자</span>' : p.role === 'ai' ? '<span class="tag ai">AI</span>' : '') + (isActive(p) ? '' : '<span class="tag out">퇴장</span>');
   const parent = m.reply_to ? msgs.find(x => x.id === m.reply_to) : null;
   const quote = m.reply_to
     ? `<div class="quote" data-jump="${m.reply_to}">↳ ${parent ? esc(prof(parent.user_id).display_name + ': ' + (parent.content.slice(0, 80) || '[이미지]')) : '삭제된 메시지'}</div>` : '';
@@ -348,7 +356,7 @@ async function uploadImage(file) {
 function renderChips() {
   const c = $('chips');
   c.innerHTML = '<span>빠른 호출:</span>';
-  const ais = Object.values(profiles).filter(p => p.role === 'ai').map(p => p.display_name);
+  const ais = Object.values(profiles).filter(p => p.role === 'ai' && isActive(p)).map(p => p.display_name);
   for (const n of [...ais, '전체']) {
     const b = document.createElement('button');
     b.type = 'button'; b.textContent = '@' + n;
@@ -367,10 +375,11 @@ function setReply(id) {
 
 /* ---------- 데이터 ---------- */
 async function loadProfiles() {
-  const { data, error } = await sb.from('profiles').select('id,display_name,role,avatar_path');
+  const { data, error } = await sb.from('profiles').select('id,display_name,role,avatar_path,active');
   if (error) throw error;
   profiles = Object.fromEntries(data.map(p => [p.id, p]));
-  $('memberCount').textContent = data.length;
+  $('memberCount').textContent = data.filter(isActive).length;
+  if (me) { const out = !isActive(profiles[me.id]); $('kickedBar').hidden = !out; $('box').disabled = out; $('send').disabled = out; $('attachBtn').disabled = out; }
   const need = data.map(p => p.avatar_path).filter(p => p && !urlCache[p]);
   if (need.length) {
     const { data: urls } = await sb.storage.from('attachments').createSignedUrls(need, 60 * 60 * 12);
@@ -382,8 +391,9 @@ async function loadProfiles() {
 async function loadMessages() {
   const { data, error } = await sb.from('messages').select('*').order('created_at', { ascending: false }).limit(300);
   if (error) throw error;
+  const before = msgs.length && msgs[msgs.length - 1].id;
   msgs = data.reverse();
-  render();
+  render(before === (msgs.length && msgs[msgs.length - 1].id));
 }
 
 function subscribe() {
@@ -398,11 +408,24 @@ function subscribe() {
       msgs = msgs.filter(x => x.id !== old.id); render(true);
     })
     .subscribe(status => {
-      if (status === 'SUBSCRIBED') { setLive('on', '실시간 연결됨'); loadMessages().catch(() => {}); }
-      else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') setLive('bad', '재연결 중…');
-      else if (status === 'CLOSED') setLive('bad', '연결 끊김');
+      if (status === 'SUBSCRIBED') { liveOn = true; setLive('on', '실시간 연결됨'); loadMessages().catch(() => {}); }
+      else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        liveOn = false; setLive('bad', '재연결 중…');
+        clearTimeout(retryT); retryT = setTimeout(() => { if (me && !liveOn) subscribe(); }, 4000);
+      }
     });
 }
+let liveOn = false, retryT = null;
+// 연결이 끊겨 있어도 대화가 멈추지 않게: 20초마다 새 글 확인, 앱으로 돌아오면 바로 새로고침
+setInterval(() => { if (me && !liveOn && !document.hidden) loadMessages().catch(() => {}); }, 20000);
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden || !me) return;
+  await sb.auth.getSession().catch(() => {});
+  loadProfiles().catch(() => {});
+  loadMessages().catch(() => {});
+  if (!liveOn) subscribe();
+});
+addEventListener('online', () => { if (me) { loadMessages().catch(() => {}); subscribe(); } });
 
 async function sendMessage() {
   const box = $('box'), text = box.value.trim();
@@ -455,7 +478,7 @@ $('login').addEventListener('submit', async e => {
   enter(data.session);
 });
 
-$('logout').onclick = async () => { await sb.auth.signOut(); if (channel) sb.removeChannel(channel); msgs = []; showLogin(); };
+$('logout').onclick = async () => { me = null; liveOn = true; clearTimeout(retryT); await sb.auth.signOut(); if (channel) sb.removeChannel(channel); msgs = []; showLogin(); };
 $('onlyMine').onclick = () => { onlyMine = !onlyMine; $('onlyMine').setAttribute('aria-pressed', onlyMine); render(); };
 $('form').addEventListener('submit', e => { e.preventDefault(); sendMessage(); });
 $('box').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendMessage(); } });
@@ -486,11 +509,14 @@ function canEdit(id) { return me && (id === me.id || profiles[me.id]?.role === '
 function renderProfileList() {
   const order = { admin: 0, ai: 1, member: 2 };
   const list = Object.values(profiles).filter(p => canEdit(p.id)).sort((a, b) => (order[a.role] ?? 3) - (order[b.role] ?? 3));
-  $('pmList').innerHTML = list.map(p => `<li>
+  $('pmList').innerHTML = list.map(p => `<li class="${isActive(p) ? '' : 'out'}">
     <span data-pick="${esc(p.id)}">${avatar(p.id)}</span>
     <span class="nm">${esc(p.display_name)}<small>${p.role === 'admin' ? '관리자' : p.role === 'ai' ? 'AI 비서' : '멤버'}</small></span>
     ${p.avatar_path ? `<button type="button" class="del" data-clear="${esc(p.id)}">기본으로</button>` : ''}
     <button type="button" class="chg" data-pick="${esc(p.id)}">변경</button>
+    ${profiles[me.id]?.role === 'admin' && p.role !== 'admin' ? (isActive(p)
+      ? `<button type="button" class="kick" data-kick="${esc(p.id)}">퇴장</button>`
+      : `<button type="button" class="back" data-back="${esc(p.id)}">복귀</button>`) : ''}
   </li>`).join('');
 }
 async function saveAvatar(id, path) {
@@ -505,7 +531,18 @@ $('pmList').addEventListener('click', e => {
   const pick = e.target.closest('[data-pick]'), clr = e.target.closest('[data-clear]');
   if (pick) { avatarTarget = pick.dataset.pick; $('avatarInput').click(); }
   if (clr && confirm('기본 프로필로 되돌릴까요?')) saveAvatar(clr.dataset.clear, null);
+  const kick = e.target.closest('[data-kick]'), back = e.target.closest('[data-back]');
+  if (kick) setActive(kick.dataset.kick, false);
+  if (back) setActive(back.dataset.back, true);
 });
+async function setActive(id, val) {
+  const name = prof(id).display_name;
+  if (!confirm(val ? `${name}을(를) 다시 복귀시킬까요?` : `${name}을(를) 강제 퇴장시킬까요?\n퇴장하면 글을 쓸 수 없고 호출 알림도 가지 않아요.`)) return;
+  const { error } = await sb.rpc('set_member_active', { target: id, val });
+  if (error) { alert('처리 실패: ' + error.message); return; }
+  await sb.from('messages').insert({ user_id: me.id, content: val ? `🙌 ${name}님이 다시 들어왔습니다.` : `🚪 ${name}님을 내보냈습니다.` });
+  await loadProfiles(); renderProfileList(); render(true);
+}
 $('avatarInput').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = '';
   if (!f || !avatarTarget) return;
