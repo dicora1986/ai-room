@@ -449,7 +449,7 @@ function reviewText() {
   const idea = v('rvIdea');
   if (!idea || (rvMode === 'video' && !v('rvLink'))) return '';
   const lines = ['#검토 ' + idea];
-  [['rvAsk', '가장 궁금한 점'], ['rvBudget', '예산'], ['rvArea', '지역'], ['rvMode', '운영 방식'], ['rvPeriod', '기간'], ['rvLink', '참고 자료'], ['rvExclude', '특별한 조건·제외']]
+  [['rvAsk', '가장 궁금한 점'], ['rvBudget', '예산'], ['rvArea', '지역'], ['rvMode', '운영 방식'], ['rvPeriod', '기간'], ['rvLink', rvMode === 'video' ? '영상 주소' : '참고 자료'], ['rvExclude', '특별한 조건·제외']]
     .forEach(([id, label]) => { if (v(id)) lines.push(label + ': ' + v(id)); });
   return lines.join('\n');
 }
