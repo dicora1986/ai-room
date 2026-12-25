@@ -88,6 +88,8 @@ time{font-size:11px;color:#556372;white-space:nowrap}
 .quote{font-size:12px;color:var(--mute);background:#ffffff73;border-radius:8px;padding:3px 9px;margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;cursor:pointer}
 .mention{color:var(--mention);font-weight:700}
 .mention.all{color:#c05621}
+a.link{color:#1a5fb4;text-decoration:underline;-webkit-touch-callout:none}
+#toast{position:fixed;left:50%;bottom:150px;transform:translateX(-50%);background:#222e;color:#fff;font-size:14px;padding:9px 16px;border-radius:20px;z-index:30;pointer-events:none;max-width:86vw;text-align:center}
 .msg.hl .bub{box-shadow:0 0 0 2px #2b6cb0}
 
 /* 내 메시지: 오른쪽 노란 말풍선 */
@@ -289,7 +291,18 @@ const names = () => Object.values(profiles).map(p => p.display_name).sort((a, b)
 function fmt(text) {
   const list = ['전체', ...names()].map(reEsc).join('|');
   const re = new RegExp('@(' + list + ')', 'g');
-  return esc(text).replace(re, (m, n) => `<span class="mention${n === '전체' ? ' all' : ''}">@${n}</span>`);
+  const men = t => esc(t).replace(re, (m, n) => `<span class="mention${n === '전체' ? ' all' : ''}">@${n}</span>`);
+  // 주소(http, https만)는 누르면 새 창으로 열리는 링크로 바꿔요. 주소 안의 @는 호출로 보지 않아요.
+  let out = '', last = 0;
+  for (const m of String(text).matchAll(/https?:\/\/[^\s<>"'`]+/g)) {
+    let url = m[0];
+    const cut = url.match(/[.,!?;:)\]}…·。、]+$/);
+    if (cut) url = url.slice(0, -cut[0].length);
+    if (url.length < 11) continue;
+    out += men(text.slice(last, m.index)) + `<a class="link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(url)}</a>`;
+    last = m.index + url.length;
+  }
+  return out + men(text.slice(last));
 }
 const isActive = p => p && p.active !== false;
 function mentionsMe(m) {
@@ -632,6 +645,34 @@ $('box').addEventListener('paste', e => {
   const f = [...(e.clipboardData?.files || [])].find(x => x.type.startsWith('image/'));
   if (f) { e.preventDefault(); setAttach(f); }
 });
+/* ---------- 링크: 누르면 열기, 꾹 누르면 주소 복사 ---------- */
+let toastT = null, pressT = null, pressed = false;
+function toast(t) {
+  let el = $('toast');
+  if (!el) { el = document.createElement('div'); el.id = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+  el.textContent = t; el.hidden = false;
+  clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, 1800);
+}
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); return true; } catch (e) {}
+  try {
+    const ta = document.createElement('textarea'); ta.value = t; ta.style.cssText = 'position:fixed;opacity:0';
+    document.body.appendChild(ta); ta.select(); const ok = document.execCommand('copy'); ta.remove(); return ok;
+  } catch (e) { return false; }
+}
+$('list').addEventListener('touchstart', e => {
+  const a = e.target.closest && e.target.closest('a.link');
+  pressed = false; clearTimeout(pressT);
+  if (!a) return;
+  pressT = setTimeout(async () => {
+    pressed = true;
+    toast(await copyText(a.href) ? '링크 주소를 복사했어요' : '복사하지 못했어요. 다시 꾹 눌러 주세요');
+  }, 550);
+}, { passive: true });
+for (const ev of ['touchend', 'touchmove', 'touchcancel']) $('list').addEventListener(ev, () => clearTimeout(pressT), { passive: true });
+$('list').addEventListener('contextmenu', e => { if (pressed && e.target.closest('a.link')) e.preventDefault(); });
+$('list').addEventListener('click', e => { if (pressed && e.target.closest('a.link')) { e.preventDefault(); e.stopPropagation(); pressed = false; } }, true);
+
 $('list').addEventListener('dragover', e => e.preventDefault());
 $('list').addEventListener('drop', e => {
   const f = [...(e.dataTransfer?.files || [])].find(x => x.type.startsWith('image/'));
