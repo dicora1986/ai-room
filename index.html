@@ -111,6 +111,8 @@ footer{background:#fff;padding:8px 10px calc(8px + env(safe-area-inset-bottom));
 .chips span{font-size:12px;color:var(--sub);flex:none}
 .chips button{flex:none;min-height:30px;padding:3px 11px;border-radius:15px;border:1px solid #e5e5e5;background:#f7f7f7;font-weight:700;font-size:13px}
 .chips button:hover{background:var(--me);border-color:var(--me)}
+#cmds button{background:#fff;border-color:#d9d9d9}
+#cmdHint{font-size:12.5px;color:#7a5b00;background:#fff6cf;border-radius:8px;padding:6px 10px;margin:0 2px 8px}
 #replyBar,#attachBar{display:flex;gap:10px;align-items:center;font-size:12px;color:var(--mute);padding:6px 10px;margin-bottom:6px;border-radius:8px;background:#f4f4f4}
 #replyBar span,#attachBar span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #replyBar button,#attachBar button{border:0;background:none;color:var(--mute);font-size:18px;min-width:30px;min-height:30px}
@@ -184,6 +186,8 @@ textarea:focus{background:#fff}
 
   <footer>
     <div class="chips" id="chips"><span>빠른 호출:</span></div>
+    <div class="chips" id="cmds" hidden><span>명령:</span></div>
+    <div id="cmdHint" hidden></div>
     <div id="replyBar" hidden><span id="replyTxt"></span><button type="button" id="replyCancel" aria-label="답장 취소">×</button></div>
     <div id="attachBar" hidden><img id="attachPrev" alt="첨부할 이미지 미리보기"><span id="attachName"></span><button type="button" id="attachCancel" aria-label="첨부 취소">×</button></div>
     <form class="row" id="form">
@@ -363,6 +367,37 @@ function renderChips() {
     b.onclick = () => { const v = $('box').value; $('box').value = (v && !v.endsWith(' ') ? v + ' ' : v) + '@' + n + ' '; $('box').focus(); grow(); };
     c.appendChild(b);
   }
+  renderCmds();
+}
+
+/* ---------- 관리자 명령 버튼 ---------- */
+let pendingCmd = null;
+const CMDS = [
+  { label: '#검토', kind: 'fill', text: '#검토 ', hint: '아이디어와 예산·지역·기간을 이어서 쓰고 전송하세요. 예: #검토 무인사진관 반려동물 부스, 예산 2천만원, 서울, 3개월' },
+  { label: '#중단', kind: 'reply', text: '#중단', hint: '멈출 작업 글의 "답장"을 누르세요. 그러면 #중단이 입력돼요.' },
+  { label: '#작업재개', kind: 'reply', text: '#작업재개', hint: '다시 켤 작업 글의 "답장"을 누르세요. 그러면 #작업재개가 입력돼요.' },
+  { label: '#아침중단', kind: 'send', text: '#아침중단', hint: '전송을 누르면 매일 아침 자동 보고가 멈춰요.' },
+  { label: '#아침재개', kind: 'send', text: '#아침재개', hint: '전송을 누르면 다음 예정 시각부터 아침 보고가 다시 시작돼요.' },
+];
+function cmdHint(t) { const h = $('cmdHint'); h.hidden = !t; h.textContent = t || ''; }
+function fillBox(t) { $('box').value = t; grow(); $('box').focus(); }
+function renderCmds() {
+  const c = $('cmds');
+  const admin = me && profiles[me.id]?.role === 'admin';
+  c.hidden = !admin;
+  if (!admin) { cmdHint(''); return; }
+  c.innerHTML = '<span>명령:</span>';
+  for (const cmd of CMDS) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = cmd.label;
+    b.onclick = () => {
+      pendingCmd = null;
+      if (cmd.kind === 'reply' && !replyTo) { pendingCmd = cmd; cmdHint(cmd.hint); return; }
+      fillBox(cmd.text);
+      cmdHint(cmd.kind === 'reply' ? '전송을 누르면 이 작업에 ' + cmd.text + ' 이 적용돼요.' : cmd.hint);
+    };
+    c.appendChild(b);
+  }
 }
 
 function grow() { const b = $('box'); b.style.height = 'auto'; b.style.height = Math.min(b.scrollHeight, 160) + 'px'; }
@@ -371,6 +406,8 @@ function setReply(id) {
   replyTo = id ? msgs.find(m => m.id === id) : null;
   $('replyBar').hidden = !replyTo;
   if (replyTo) { $('replyTxt').textContent = `↳ ${prof(replyTo.user_id).display_name}에게 답장: ${replyTo.content.slice(0, 60)}`; $('box').focus(); }
+  if (replyTo && pendingCmd) { const c = pendingCmd; pendingCmd = null; fillBox(c.text); cmdHint('전송을 누르면 이 작업에 ' + c.text + ' 이 적용돼요.'); }
+  if (!replyTo) { pendingCmd = null; cmdHint(''); }
 }
 
 /* ---------- 데이터 ---------- */
@@ -442,7 +479,7 @@ async function sendMessage() {
   const { data, error } = await sb.from('messages').insert(row).select().single();
   $('send').disabled = false; $('send').textContent = '전송';
   if (error) { alert('전송 실패: ' + error.message); return; }
-  box.value = ''; grow(); setReply(null); setAttach(null);
+  box.value = ''; grow(); setReply(null); setAttach(null); cmdHint('');
   if (!msgs.some(x => x.id === data.id)) { msgs.push(data); render(); }
   box.focus();
 }
