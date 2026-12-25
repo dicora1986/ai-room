@@ -225,19 +225,27 @@ textarea:focus{background:#fff}
   <form class="sheet" id="rvForm">
     <div class="sheet-h"><b id="rvTitle">사업안 검토 요청</b><button type="button" id="rvClose" aria-label="닫기">×</button></div>
     <p class="sheet-d">아이디어만 써도 돼요. 비워 둔 칸은 AI들이 "확인 필요"로 표시해요. 보내면 6명이 조사 → 반대의견 → 검수 → 최종정리 순서로 진행해요.</p>
-    <label for="rvIdea">아이디어 <small>(필수)</small></label>
+    <label for="rvIdea">사업 아이디어 <small>(필수)</small></label>
     <textarea id="rvIdea" maxlength="1500" placeholder="예: 무인사진관에 반려동물 촬영 부스 추가"></textarea>
+    <label for="rvAsk">가장 궁금한 점</label>
+    <input id="rvAsk" maxlength="200" placeholder="예: 한 달에 얼마 남는지">
+    <div class="quick" data-for="rvAsk"><button type="button">수익성</button><button type="button">초기 비용</button><button type="button">경쟁 상황</button><button type="button">실패 위험</button></div>
     <label for="rvBudget">예산</label>
     <input id="rvBudget" maxlength="60" placeholder="예: 2천만원 이내" inputmode="text">
     <div class="quick" data-for="rvBudget"><button type="button">1천만원 이내</button><button type="button">3천만원 이내</button><button type="button">5천만원 이내</button><button type="button">1억 이내</button></div>
-    <label for="rvArea">지역</label>
+    <label for="rvArea">생각한 지역</label>
     <input id="rvArea" maxlength="60" placeholder="예: 서울 성수">
     <div class="quick" data-for="rvArea"><button type="button">서울 서초</button><button type="button">서울 성수</button><button type="button">전남 순천</button><button type="button">부산 해운대</button><button type="button">온라인</button></div>
-    <label for="rvPeriod">기간</label>
+    <label for="rvMode">운영 방식</label>
+    <input id="rvMode" maxlength="60" placeholder="예: 무인 + 주 1회 점검">
+    <div class="quick" data-for="rvMode"><button type="button">무인</button><button type="button">직원에게 위임</button><button type="button">직접 운영</button><button type="button">온라인</button></div>
+    <label for="rvPeriod">기간 <small>(선택)</small></label>
     <input id="rvPeriod" maxlength="60" placeholder="예: 3개월 안에 시작">
     <div class="quick" data-for="rvPeriod"><button type="button">1개월 안에</button><button type="button">3개월 안에</button><button type="button">6개월 안에</button><button type="button">1년 안에</button></div>
-    <label for="rvExclude">제외할 것 <small>(선택)</small></label>
-    <input id="rvExclude" maxlength="120" placeholder="예: 프랜차이즈 가맹, 매일 상주해야 하는 방식">
+    <label for="rvLink">참고 자료·링크 <small>(선택)</small></label>
+    <input id="rvLink" maxlength="600" placeholder="인스타 게시물이나 기사 주소를 붙여 넣기" inputmode="url">
+    <label for="rvExclude">특별한 조건·제외할 것 <small>(선택)</small></label>
+    <input id="rvExclude" maxlength="200" placeholder="예: 프랜차이즈 가맹 제외, 매일 상주 불가">
     <div id="rvPreview" aria-live="polite"></div>
     <button type="submit" id="rvSubmit" disabled>검토 시작</button>
   </form>
@@ -439,16 +447,14 @@ function reviewText() {
   const v = id => $(id).value.replace(/\s+/g, ' ').trim();
   const idea = v('rvIdea');
   if (!idea) return '';
-  const parts = [idea];
-  if (v('rvBudget')) parts.push('예산 ' + v('rvBudget'));
-  if (v('rvArea')) parts.push('지역 ' + v('rvArea'));
-  if (v('rvPeriod')) parts.push('기간 ' + v('rvPeriod'));
-  if (v('rvExclude')) parts.push('제외 ' + v('rvExclude'));
-  return '#검토 ' + parts.join(', ');
+  const lines = ['#검토 ' + idea];
+  [['rvAsk', '가장 궁금한 점'], ['rvBudget', '예산'], ['rvArea', '지역'], ['rvMode', '운영 방식'], ['rvPeriod', '기간'], ['rvLink', '참고 자료'], ['rvExclude', '특별한 조건·제외']]
+    .forEach(([id, label]) => { if (v(id)) lines.push(label + ': ' + v(id)); });
+  return lines.join('\n');
 }
 function reviewRefresh() {
   const t = reviewText();
-  $('rvPreview').textContent = t ? '보낼 내용: ' + t : '아이디어를 쓰면 여기에 보낼 내용이 보여요.';
+  $('rvPreview').textContent = t ? '보낼 내용\n' + t : '아이디어를 쓰면 여기에 보낼 내용이 보여요.';
   $('rvSubmit').disabled = !t;
   document.querySelectorAll('#reviewModal .quick').forEach(q => {
     const cur = $(q.dataset.for).value.trim();
